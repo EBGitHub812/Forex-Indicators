@@ -1,0 +1,976 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Forex Session Indicator</title>
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0c12;
+    --panel: #0f1219;
+    --border: #1e2535;
+    --accent: #7c5cfc;
+    --accent2: #00e5ff;
+    --text: #c8d0e0;
+    --dim: #4a5568;
+
+    --sydney-color: #4f8ef7;
+    --tokyo-color: #e040fb;
+    --london-color: #00bcd4;
+    --newyork-color: #69f0ae;
+
+    --algo-color: #ff9800;
+    --live-color: #ff4081;
+    --otc-color: #b39ddb;
+
+    --bar-h: 22px;
+    --row-h: 70px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Rajdhani', sans-serif;
+    min-height: 100vh;
+    padding: 20px;
+    overflow-x: hidden;
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.03) 2px,
+      rgba(0,0,0,0.03) 4px
+    );
+    pointer-events: none;
+    z-index: 1000;
+  }
+
+  .wrapper {
+    max-width: 1100px;
+    margin: 0 auto;
+  }
+
+  /* HEADER */
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 24px;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .title-block h1 {
+    font-family: 'Orbitron', monospace;
+    font-size: 1.5rem;
+    font-weight: 900;
+    color: #fff;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+
+  .title-block p {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.75rem;
+    color: var(--accent2);
+    letter-spacing: 3px;
+    margin-top: 4px;
+  }
+
+  .clock-block {
+    text-align: right;
+  }
+
+  .clock-main {
+    font-family: 'Orbitron', monospace;
+    font-size: 2.4rem;
+    font-weight: 700;
+    color: #fff;
+    letter-spacing: 3px;
+    line-height: 1;
+  }
+
+  .clock-gmt {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.75rem;
+    color: var(--accent);
+    letter-spacing: 2px;
+    margin-top: 4px;
+  }
+
+  .clock-local {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.7rem;
+    color: var(--dim);
+    letter-spacing: 2px;
+    margin-top: 2px;
+  }
+
+  .day-badge {
+    display: inline-block;
+    background: var(--accent);
+    color: #fff;
+    font-family: 'Orbitron', monospace;
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 2px;
+    padding: 3px 10px;
+    margin-top: 6px;
+    border-radius: 2px;
+  }
+
+  /* TOGGLE */
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+
+  .toggle-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.7rem;
+    letter-spacing: 2px;
+    color: var(--dim);
+  }
+
+  .toggle {
+    position: relative;
+    width: 48px;
+    height: 24px;
+    cursor: pointer;
+  }
+
+  .toggle input { display: none; }
+
+  .toggle-slider {
+    position: absolute;
+    inset: 0;
+    background: var(--border);
+    border-radius: 12px;
+    transition: background 0.3s;
+  }
+
+  .toggle-slider::before {
+    content: '';
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    left: 3px;
+    top: 3px;
+    background: #fff;
+    border-radius: 50%;
+    transition: transform 0.3s;
+  }
+
+  .toggle input:checked + .toggle-slider { background: var(--accent); }
+  .toggle input:checked + .toggle-slider::before { transform: translateX(24px); }
+
+  /* MAIN PANEL */
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 20px;
+    margin-bottom: 16px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .panel::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  }
+
+  /* TIMELINE */
+  .timeline-header {
+    display: flex;
+    margin-left: 200px;
+    margin-bottom: 8px;
+    position: relative;
+  }
+
+  .hour-labels {
+    display: flex;
+    width: 100%;
+    position: relative;
+  }
+
+  .hour-label {
+    flex: 1;
+    text-align: center;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.6rem;
+    color: var(--dim);
+    letter-spacing: 1px;
+  }
+
+  /* GRID */
+  .timeline-grid {
+    position: relative;
+    margin-left: 200px;
+    height: 0; /* just for overlay */
+  }
+
+  .grid-lines {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    pointer-events: none;
+  }
+
+  /* SESSION ROW */
+  .session-row {
+    display: flex;
+    height: var(--row-h);
+    border-bottom: 1px solid var(--border);
+    position: relative;
+  }
+
+  .session-row:last-child { border-bottom: none; }
+
+  .session-info {
+    width: 200px;
+    flex-shrink: 0;
+    padding-right: 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+
+  .session-name {
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: #fff;
+    letter-spacing: 1px;
+  }
+
+  .session-time {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.85rem;
+    margin-top: 2px;
+  }
+
+  .session-tz {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.6rem;
+    color: var(--dim);
+    margin-top: 2px;
+    letter-spacing: 1px;
+  }
+
+  .session-flag {
+    font-size: 1.2rem;
+    margin-right: 8px;
+  }
+
+  .session-name-row {
+    display: flex;
+    align-items: center;
+  }
+
+  /* CELL GRID — fills row, one div per GMT hour */
+  .cell-grid {
+    flex: 1;
+    height: 100%;
+    display: flex;
+    position: relative;
+  }
+
+  .hour-cell-block {
+    flex: 1;
+    height: 100%;
+    border-right: 1px solid rgba(0,0,0,0.12);
+    transition: background 0.3s;
+  }
+
+  /* bars replaced by cell-grid approach */
+
+  /* OTC bars — slimmer, sit in top or bottom half of row */
+  .otc-bar {
+    position: absolute !important;
+    border-radius: 3px;
+    display: flex;
+    align-items: center;
+    padding-left: 8px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.55rem;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    overflow: hidden;
+    white-space: nowrap;
+    cursor: default;
+    z-index: 2;
+    transform: none !important;
+    height: auto !important;
+  }
+
+  /* NOW LINE */
+  .now-line {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: var(--accent);
+    z-index: 10;
+    pointer-events: none;
+    box-shadow: 0 0 8px var(--accent);
+  }
+
+  .now-line::before {
+    content: '';
+    position: absolute;
+    top: -6px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 12px var(--accent);
+  }
+
+  /* OTC ROW BARS on chart */
+  .otc-row-label {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.58rem;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    line-height: 1.3;
+  }
+
+  .otc-status-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 10px 0 4px 0;
+    border-top: 1px solid var(--border);
+    margin-top: 8px;
+  }
+
+  .otc-strip-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.62rem;
+    letter-spacing: 1.5px;
+    padding: 4px 10px;
+    border-radius: 3px;
+    border: 1px solid;
+  }
+
+  .otc-card.algo .otc-hours { color: var(--algo-color); }
+  .otc-card.live .otc-hours { color: var(--live-color); }
+  .otc-card.weekend .otc-hours { color: var(--otc-color); }
+
+  .status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .status-dot.active {
+    animation: pulse 1.5s infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  /* VOLUME BAR */
+  .volume-section {
+    margin-left: 200px;
+    margin-top: 8px;
+    height: 60px;
+    position: relative;
+  }
+
+  .volume-label {
+    position: absolute;
+    left: -200px;
+    top: 0;
+    width: 190px;
+    font-size: 0.7rem;
+    color: var(--dim);
+    letter-spacing: 1px;
+    line-height: 1.4;
+  }
+
+  .volume-canvas-wrap {
+    width: 100%;
+    height: 100%;
+    position: relative;
+  }
+
+  canvas#volumeCanvas {
+    width: 100%;
+    height: 100%;
+  }
+
+  /* LEGEND */
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    margin-top: 4px;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.65rem;
+    letter-spacing: 1px;
+    color: var(--dim);
+  }
+
+  .legend-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+
+  /* ACTIVE SESSION BANNER */
+  .active-banner {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+  }
+
+  .active-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border-radius: 3px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.65rem;
+    letter-spacing: 2px;
+    font-weight: 600;
+    text-transform: uppercase;
+    border: 1px solid;
+  }
+
+  .active-tag .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    animation: blink 1s infinite;
+  }
+
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.2; }
+  }
+
+  /* GRID VERTICAL LINES */
+  .sessions-container {
+    position: relative;
+  }
+
+  .vlines {
+    position: absolute;
+    top: 0; bottom: 0;
+    left: 200px; right: 0;
+    pointer-events: none;
+    z-index: 5;
+    display: flex;
+  }
+
+  .vline {
+    flex: 1;
+    border-left: 1px solid rgba(255,255,255,0.04);
+  }
+
+  .now-overlay {
+    position: absolute;
+    top: 0; bottom: 0;
+    width: 2px;
+    background: linear-gradient(180deg, var(--accent), rgba(124,92,252,0.3));
+    z-index: 20;
+    box-shadow: 0 0 12px var(--accent), 0 0 4px var(--accent);
+    pointer-events: none;
+    transition: left 0.5s linear;
+  }
+
+  .now-overlay::before {
+    content: '';
+    position: absolute;
+    top: -8px;
+    left: 50%;
+    transform: translateX(-50%) rotate(45deg);
+    width: 10px;
+    height: 10px;
+    background: var(--accent);
+    box-shadow: 0 0 10px var(--accent);
+    border-radius: 2px;
+  }
+
+  .now-overlay::after {
+    content: attr(data-time);
+    position: absolute;
+    top: -26px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--accent);
+    color: #fff;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 1px;
+    padding: 2px 6px;
+    border-radius: 3px;
+    white-space: nowrap;
+    box-shadow: 0 0 8px var(--accent);
+  }
+
+  /* Responsive */
+  @media (max-width: 700px) {
+    .session-info { width: 130px; }
+    .timeline-header { margin-left: 130px; }
+    .vlines { left: 130px; }
+    .now-overlay { left: 130px; }
+    .volume-section { margin-left: 130px; }
+    .volume-label { left: -130px; width: 120px; font-size: 0.6rem; }
+    .clock-main { font-size: 1.6rem; }
+  }
+</style>
+</head>
+<body>
+<div class="wrapper">
+
+  <!-- HEADER -->
+  <header>
+    <div class="title-block">
+      <h1>Forex Session Indicator</h1>
+      <p>▸ LIVE MARKET &amp; OTC TRACKER</p>
+    </div>
+    <div class="clock-block">
+      <div class="clock-main" id="clockMain">--:--:--</div>
+      <div class="clock-gmt" id="clockGMT">GMT --:--</div>
+      <div class="clock-local" id="clockLocal">LOCAL TZ</div>
+      <div class="day-badge" id="dayBadge">---</div>
+    </div>
+  </header>
+
+  <!-- ACTIVE SESSIONS -->
+  <div class="active-banner" id="activeBanner"></div>
+
+  <!-- MAIN PANEL -->
+  <div class="panel">
+    <!-- Hour labels (EST axis) -->
+    <div style="margin-left:200px;margin-bottom:3px;font-family:'Share Tech Mono',monospace;font-size:0.55rem;color:var(--dim);letter-spacing:2px;text-align:left;padding-left:2px">LOCAL TIME  ·  GMT AXIS</div>
+    <div class="timeline-header" >
+      <div class="hour-labels" id="hourLabels"></div>
+    </div>
+
+    <!-- Sessions -->
+    <div class="sessions-container" id="sessionsContainer">
+      <div class="vlines" id="vlines"></div>
+      <div class="now-overlay" id="nowOverlay"></div>
+      <!-- rows injected by JS -->
+    </div>
+
+    <!-- Volume -->
+    <div class="volume-section">
+      <div class="volume-label">Trading Volume<br>Activity Curve</div>
+      <div class="volume-canvas-wrap">
+        <canvas id="volumeCanvas"></canvas>
+      </div>
+    </div>
+
+    <!-- Legend -->
+    <div class="legend" style="margin-top:16px;">
+      <div class="legend-item"><div class="legend-dot" style="background:var(--sydney-color)"></div>Sydney</div>
+      <div class="legend-item"><div class="legend-dot" style="background:var(--tokyo-color)"></div>Tokyo</div>
+      <div class="legend-item"><div class="legend-dot" style="background:var(--london-color)"></div>London</div>
+      <div class="legend-item"><div class="legend-dot" style="background:var(--newyork-color)"></div>New York</div>
+      <div class="legend-item"><div class="legend-dot" style="background:var(--algo-color)"></div>Algo Shift</div>
+      <div class="legend-item"><div class="legend-dot" style="background:var(--live-color)"></div>Live Sim</div>
+      <div class="legend-item"><div class="legend-dot" style="background:var(--otc-color)"></div>Weekend OTC</div>
+    </div>
+
+    <!-- OTC Status Strip -->
+    <div class="otc-status-strip" id="otcStatusStrip">
+      <div class="otc-strip-item" id="stripAlgo" style="border-color:rgba(255,152,0,0.3);color:var(--algo-color)">
+        <div class="status-dot" id="dotAlgo" style="background:var(--algo-color)"></div>
+        <span>ALGO SHIFT</span>
+        <span id="stripAlgoLabel" style="color:var(--dim)">INACTIVE</span>
+      </div>
+      <div class="otc-strip-item" id="stripLive" style="border-color:rgba(255,64,129,0.3);color:var(--live-color)">
+        <div class="status-dot" id="dotLive" style="background:var(--live-color)"></div>
+        <span>LIVE SIM</span>
+        <span id="stripLiveLabel" style="color:var(--dim)">INACTIVE</span>
+      </div>
+      <div class="otc-strip-item" id="stripWeekend" style="border-color:rgba(179,157,219,0.3);color:var(--otc-color)">
+        <div class="status-dot" id="dotWeekend" style="background:var(--otc-color)"></div>
+        <span>WEEKEND OTC</span>
+        <span id="stripWeekendLabel" style="color:var(--dim)">INACTIVE</span>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const HOURS = 24;
+
+// ── Time helpers ──────────────────────────────────────────────────────────────
+function gmtFrac()  { const n=new Date(); return n.getUTCHours()+n.getUTCMinutes()/60+n.getUTCSeconds()/3600; }
+function localOffset() { return -new Date().getTimezoneOffset()/60; }
+function gmtHourToLocal(h) { return ((h + localOffset()) % 24 + 24) % 24; }
+function cityTime(tz) { return new Date(new Date().toLocaleString('en-US',{timeZone:tz})); }
+function cityTZLabel(tz){ return new Date().toLocaleTimeString('en-US',{timeZone:tz,timeZoneName:'short'}).split(' ').pop(); }
+
+// ── Sessions: GMT open/close hours ───────────────────────────────────────────
+// These never change — DST doesn't affect GMT session times
+const SESSIONS = [
+  { name:'Sydney',   flag:'🇦🇺', tz:'Australia/Sydney',  color:'#4f8ef7', openGMT:22, closeGMT:7  },
+  { name:'Tokyo',    flag:'🇯🇵', tz:'Asia/Tokyo',         color:'#e040fb', openGMT:0,  closeGMT:9  },
+  { name:'London',   flag:'🇬🇧', tz:'Europe/London',      color:'#00bcd4', openGMT:8,  closeGMT:17 },
+  { name:'New York', flag:'🇺🇸', tz:'America/New_York',   color:'#69f0ae', openGMT:13, closeGMT:22 },
+];
+
+// OTC in GMT
+// Algo Night: 11:30PM–3:30AM EST = 3:30–7:30 GMT
+// Algo US:    12PM–4PM EST       = 16–20 GMT
+// Live Sim:   8AM–11:30AM EST    = 12–15:30 GMT
+// Weekend:    Fri 5PM EST = 21:00 GMT → Sun 21:00 GMT
+const OTC = [
+  { id:'algo',    color:'#ff9800', windows:[{open:3.5,close:7.5},{open:16,close:20}] },
+  { id:'live',    color:'#ff4081', windows:[{open:12,close:15.5}] },
+  { id:'weekend', color:'#b39ddb', windows:[] }, // day-based
+];
+
+// Is a GMT hour h inside a session? (0–23 integer)
+function hourInSession(h, openGMT, closeGMT) {
+  if (closeGMT < openGMT) return h >= openGMT || h < closeGMT; // wraps midnight
+  return h >= openGMT && h < closeGMT;
+}
+
+function sessionIsOpen(s) {
+  const g = gmtFrac();
+  return s.closeGMT < s.openGMT
+    ? (g >= s.openGMT || g < s.closeGMT)
+    : (g >= s.openGMT && g < s.closeGMT);
+}
+
+let use24h = true;
+
+// ─── INIT ─────────────────────────────────────────────────────────────────────
+function init() {
+  buildChart();
+  tick();
+  setInterval(tick, 1000);
+  document.getElementById('toggle24').addEventListener('change', e => { use24h = e.target.checked; renderHourLabels(); });
+}
+
+// ─── BUILD CHART ──────────────────────────────────────────────────────────────
+// Creates the full grid: hour label row + one row per session + OTC rows
+function buildChart() {
+  buildHourLabelRow();
+  buildSessionRows();
+  buildOTCSection();
+}
+
+// Hour label row
+function buildHourLabelRow() {
+  const el = document.getElementById('hourLabels');
+  el.innerHTML = '';
+  for (let h = 0; h < HOURS; h++) {
+    const d = document.createElement('div');
+    d.className = 'hour-label';
+    d.dataset.gmt = h;
+    el.appendChild(d);
+  }
+  renderHourLabels();
+}
+
+function renderHourLabels() {
+  document.querySelectorAll('.hour-label').forEach(el => {
+    const gmt   = parseInt(el.dataset.gmt);
+    const local = gmtHourToLocal(gmt);
+    el.textContent = use24h
+      ? String(Math.floor(local)).padStart(2,'0')
+      : ((Math.floor(local)%12||12) + (Math.floor(local)>=12?'P':'A'));
+  });
+}
+
+// Session rows — each cell is a colored block or empty
+function buildSessionRows() {
+  const container = document.getElementById('sessionsContainer');
+
+  // First build the vlines overlay and now-line
+  const vlines = document.createElement('div');
+  vlines.id = 'vlines'; vlines.className = 'vlines';
+  container.appendChild(vlines);
+  for (let h = 0; h < HOURS; h++) {
+    const v = document.createElement('div'); v.className='vline'; vlines.appendChild(v);
+  }
+  const nowEl = document.createElement('div');
+  nowEl.id='nowOverlay'; nowEl.className='now-overlay';
+  container.appendChild(nowEl);
+
+  SESSIONS.forEach(s => {
+    const row = document.createElement('div');
+    row.className = 'session-row'; row.id = 'row-' + s.name;
+
+    // Info column
+    const info = document.createElement('div');
+    info.className = 'session-info';
+    info.innerHTML = `
+      <div class="session-name-row">
+        <span class="session-flag">${s.flag}</span>
+        <span class="session-name" style="color:${s.color}">${s.name}</span>
+      </div>
+      <div class="session-time" id="time-${s.name}" style="color:${s.color}">--:--</div>
+      <div class="session-tz" id="tz-${s.name}"></div>`;
+
+    // Cell grid — one div per GMT hour, colored if session is open that hour
+    const grid = document.createElement('div');
+    grid.className = 'cell-grid'; grid.id = 'grid-' + s.name;
+
+    for (let h = 0; h < HOURS; h++) {
+      const cell = document.createElement('div');
+      cell.className = 'hour-cell-block';
+      cell.dataset.h = h;
+      const active = hourInSession(h, s.openGMT, s.closeGMT);
+      cell.style.background = active ? s.color + 'bb' : 'transparent';
+      cell.style.borderRight = '1px solid rgba(0,0,0,0.15)';
+      grid.appendChild(cell);
+    }
+
+    row.appendChild(info);
+    row.appendChild(grid);
+    container.appendChild(row);
+  });
+}
+
+// OTC section
+function buildOTCSection() {
+  const container = document.getElementById('sessionsContainer');
+
+  // Header divider
+  const hdr = document.createElement('div');
+  hdr.className = 'session-row';
+  hdr.style.cssText = 'height:32px;background:rgba(255,152,0,0.05);border-top:1px solid rgba(255,152,0,0.2)';
+  hdr.innerHTML = `
+    <div class="session-info" style="justify-content:center">
+      <span style="font-family:'Share Tech Mono',monospace;font-size:0.55rem;color:#ff9800;opacity:0.7;letter-spacing:2px;text-transform:uppercase">OTC Windows</span>
+    </div>
+    <div class="cell-grid" style="display:flex;align-items:center;padding-left:10px;background:transparent">
+      <span style="font-family:'Orbitron',monospace;font-size:0.6rem;font-weight:700;letter-spacing:3px;color:#ff9800;white-space:nowrap">◈ Recommended OTC Trading Hours</span>
+      <span style="flex:1;height:1px;margin-left:12px;background:linear-gradient(90deg,#ff9800,transparent);opacity:0.3"></span>
+    </div>`;
+  container.appendChild(hdr);
+
+  // OTC rows
+  const OTC_META = [
+    {id:'algo',    icon:'⚡', label:'Algo Shift',   sub:'11:30P–3:30A & 12P–4P EST', color:'#ff9800',
+     hours: h => (h>=3.5&&h<7.5)||(h>=16&&h<20) },
+    {id:'live',    icon:'◈',  label:'Live Sim',     sub:'8:00A–11:30A EST',           color:'#ff4081',
+     hours: h => h>=12&&h<15.5 },
+    {id:'weekend', icon:'◇',  label:'Weekend OTC',  sub:'Fri 5P – Sun 5P EST',        color:'#b39ddb',
+     hours: () => false }, // colored dynamically by day
+  ];
+
+  OTC_META.forEach(o => {
+    const row = document.createElement('div');
+    row.className='session-row'; row.id='otcrow-'+o.id; row.style.height='52px';
+
+    const info = document.createElement('div');
+    info.className='session-info';
+    info.innerHTML=`
+      <div class="session-name-row">
+        <span class="session-flag" style="font-size:.9rem">${o.icon}</span>
+        <span class="otc-row-label" style="color:${o.color};margin-left:4px">${o.label}</span>
+      </div>
+      <div style="font-family:'Share Tech Mono',monospace;font-size:.55rem;color:var(--dim);margin-top:3px;line-height:1.4">${o.sub}</div>
+      <div style="margin-top:3px" id="otcrowstatus-${o.id}"></div>`;
+
+    const grid = document.createElement('div');
+    grid.className='cell-grid'; grid.id='otcgrid-'+o.id;
+
+    for (let h = 0; h < HOURS; h++) {
+      const cell = document.createElement('div');
+      cell.className='hour-cell-block'; cell.dataset.h=h;
+      const active = o.hours(h);
+      cell.style.background = active ? o.color+'bb' : 'transparent';
+      cell.style.borderRight='1px solid rgba(0,0,0,0.15)';
+      grid.appendChild(cell);
+    }
+
+    row.appendChild(info);
+    row.appendChild(grid);
+    container.appendChild(row);
+  });
+}
+
+// ─── UPDATE WEEKEND OTC CELLS ─────────────────────────────────────────────────
+function updateWeekendCells() {
+  const now = new Date();
+  const dow = now.getUTCDay();
+  const gmt = gmtFrac();
+  // Weekend = Fri 21:00 GMT to Sun 21:00 GMT
+  const isWeekend = (dow===5&&gmt>=21)||dow===6||(dow===0&&gmt<21);
+  const grid = document.getElementById('otcgrid-weekend');
+  if (!grid) return;
+  grid.querySelectorAll('.hour-cell-block').forEach(cell => {
+    cell.style.background = isWeekend ? '#b39dbb' : 'transparent';
+  });
+}
+
+// ─── NOW LINE ─────────────────────────────────────────────────────────────────
+function updateNowLine() {
+  const overlay   = document.getElementById('nowOverlay');
+  const container = document.getElementById('sessionsContainer');
+  const infoW     = window.innerWidth <= 700 ? 130 : 200;
+  const barW      = container.offsetWidth - infoW;
+  const gmt       = gmtFrac();
+
+  overlay.style.left   = (infoW + gmt/24 * barW) + 'px';
+  overlay.style.height = container.offsetHeight + 'px';
+
+  const n=new Date(), h=n.getHours(), m=String(n.getMinutes()).padStart(2,'0');
+  overlay.dataset.time = use24h
+    ? String(h).padStart(2,'0')+':'+m
+    : ((h%12||12)+':'+m+(h>=12?' PM':' AM'));
+}
+
+// ─── SESSION SIDEBAR CLOCKS ───────────────────────────────────────────────────
+function updateSidebarClocks() {
+  SESSIONS.forEach(s => {
+    const ct  = cityTime(s.tz);
+    const te  = document.getElementById('time-' + s.name);
+    const tze = document.getElementById('tz-'   + s.name);
+    if (te)  te.textContent  = fmtShort(ct, use24h);
+    if (tze) tze.textContent = cityTZLabel(s.tz);
+  });
+}
+
+// ─── ACTIVE BANNER ────────────────────────────────────────────────────────────
+function updateActiveBanner() {
+  const banner = document.getElementById('activeBanner');
+  // Remove session tags, keep OTC tags
+  Array.from(banner.children).forEach(el => { if(!el.id||!el.id.endsWith('-banner')) el.remove(); });
+  SESSIONS.forEach(s => {
+    if (!sessionIsOpen(s)) return;
+    const t=document.createElement('div'); t.className='active-tag';
+    t.style.borderColor=s.color+'66'; t.style.color=s.color;
+    t.innerHTML=`<div class="dot" style="background:${s.color}"></div>${s.flag} ${s.name.toUpperCase()} OPEN`;
+    banner.appendChild(t);
+  });
+
+  // OTC banner tags
+  const gmt=gmtFrac(), now=new Date(), dow=now.getUTCDay();
+  const algo  = (gmt>=3.5&&gmt<7.5)||(gmt>=16&&gmt<20);
+  const live  = gmt>=12&&gmt<15.5;
+  const wkend = (dow===5&&gmt>=21)||dow===6||(dow===0&&gmt<21);
+  ['algo-banner','live-banner','weekend-banner'].forEach(id=>{const e=document.getElementById(id);if(e)e.remove();});
+  const addTag=(id,on,col,lbl)=>{
+    if(!on)return; const t=document.createElement('div');
+    t.id=id;t.className='active-tag';t.style.borderColor=col+'66';t.style.color=col;
+    t.innerHTML=`<div class="dot" style="background:${col}"></div>${lbl}`;
+    banner.appendChild(t);
+  };
+  addTag('algo-banner',   algo,  '#ff9800','ALGO SHIFT ACTIVE');
+  addTag('live-banner',   live,  '#ff4081','LIVE SIM ACTIVE');
+  addTag('weekend-banner',wkend, '#b39ddb','WEEKEND OTC ACTIVE');
+
+  // OTC status strip + row dots
+  [['Algo',algo,'#ff9800','algo'],['Live',live,'#ff4081','live'],['Weekend',wkend,'#b39ddb','weekend']].forEach(([id,active,color,rid])=>{
+    const dot=document.getElementById('dot'+id),lbl=document.getElementById('strip'+id+'Label');
+    if(dot){dot.classList.toggle('active',active);dot.style.boxShadow=active?'0 0 6px '+color:'none';}
+    if(lbl){lbl.textContent=active?'▸ ACTIVE':'INACTIVE';lbl.style.color=active?color:'var(--dim)';}
+    const rd=document.getElementById('otcrowstatus-'+rid);
+    if(rd) rd.innerHTML=active
+      ? `<span style="font-family:'Share Tech Mono',monospace;font-size:.55rem;color:${color};display:flex;align-items:center;gap:4px"><span style="width:5px;height:5px;border-radius:50%;background:${color};display:inline-block;animation:blink 1s infinite"></span>ACTIVE</span>`
+      : `<span style="font-family:'Share Tech Mono',monospace;font-size:.55rem;color:var(--dim)">INACTIVE</span>`;
+  });
+}
+
+// ─── FORMAT HELPERS ───────────────────────────────────────────────────────────
+function fmt(date, h24) {
+  const h=date.getHours(),m=String(date.getMinutes()).padStart(2,'0'),s=String(date.getSeconds()).padStart(2,'0');
+  if(h24) return String(h).padStart(2,'0')+':'+m+':'+s;
+  return (h%12||12)+':'+m+':'+s+(h>=12?' PM':' AM');
+}
+function fmtShort(date, h24) {
+  const h=date.getHours(),m=String(date.getMinutes()).padStart(2,'0');
+  if(h24) return String(h).padStart(2,'0')+':'+m;
+  return (h%12||12)+':'+m+(h>=12?' PM':' AM');
+}
+
+// ─── VOLUME CURVE ─────────────────────────────────────────────────────────────
+const VOL=[.2,.15,.15,.2,.3,.4,.5,.6,.75,.85,.95,.9,.85,.95,1,.95,.8,.65,.5,.4,.35,.3,.25,.2];
+function interpVol(h){const i=Math.floor(h)%24,j=(i+1)%24,t=h%1;return VOL[i]*(1-t)+VOL[j]*t;}
+let vp=0;
+function drawVolume(){
+  const cv=document.getElementById('volumeCanvas'),wp=cv.parentElement;
+  cv.width=wp.offsetWidth*2;cv.height=wp.offsetHeight*2;cv.style.width='100%';cv.style.height='100%';
+  const ctx=cv.getContext('2d'),W=cv.width,H=cv.height;
+  const g=ctx.createLinearGradient(0,0,W,0);
+  g.addColorStop(0,'#4f8ef722');g.addColorStop(.33,'#e040fb22');g.addColorStop(.5,'#00bcd422');g.addColorStop(.7,'#69f0ae22');g.addColorStop(1,'#4f8ef722');
+  ctx.beginPath();VOL.forEach((v,i)=>{const x=i/24*W,y=H-v*H*.82-H*.08;i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);});
+  ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.closePath();ctx.fillStyle=g;ctx.fill();
+  const lg=ctx.createLinearGradient(0,0,W,0);
+  lg.addColorStop(0,'#4f8ef7');lg.addColorStop(.33,'#e040fb');lg.addColorStop(.5,'#00bcd4');lg.addColorStop(.7,'#69f0ae');lg.addColorStop(1,'#4f8ef7');
+  ctx.beginPath();VOL.forEach((v,i)=>{const x=i/24*W,y=H-v*H*.82-H*.08;i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);});
+  ctx.strokeStyle=lg;ctx.lineWidth=3;ctx.stroke();
+  const gmt=gmtFrac(),nx=gmt/24*W,ny=H-interpVol(gmt)*H*.82-H*.08;
+  vp=(vp+.05)%(Math.PI*2);const pr=10+Math.sin(vp)*4;
+  ctx.save();ctx.setLineDash([6,6]);ctx.strokeStyle='rgba(124,92,252,.5)';ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(nx,0);ctx.lineTo(nx,H);ctx.stroke();ctx.restore();
+  ctx.beginPath();ctx.arc(nx,ny,pr*2,0,Math.PI*2);ctx.fillStyle=`rgba(124,92,252,${.15+Math.sin(vp)*.1})`;ctx.fill();
+  ctx.beginPath();ctx.arc(nx,ny,pr,0,Math.PI*2);ctx.fillStyle='rgba(124,92,252,.25)';ctx.fill();
+  ctx.beginPath();ctx.arc(nx,ny,7,0,Math.PI*2);ctx.fillStyle='#7c5cfc';ctx.shadowColor='#7c5cfc';ctx.shadowBlur=16;ctx.fill();ctx.shadowBlur=0;
+  ctx.beginPath();ctx.arc(nx,ny,3,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();
+}
+
+// ─── TICK ─────────────────────────────────────────────────────────────────────
+function tick(){
+  const now=new Date();
+  document.getElementById('clockMain').textContent = fmt(now, use24h);
+  document.getElementById('clockGMT').textContent  = 'GMT '+String(now.getUTCHours()).padStart(2,'0')+':'+String(now.getUTCMinutes()).padStart(2,'0');
+  const tzShort=now.toLocaleTimeString('en-US',{timeZoneName:'short'}).split(' ').pop();
+  document.getElementById('clockLocal').textContent = Intl.DateTimeFormat().resolvedOptions().timeZone+' ('+tzShort+')';
+  const days=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+  document.getElementById('dayBadge').textContent = days[now.getDay()].toUpperCase()+' '+tzShort;
+
+  updateSidebarClocks();
+  updateNowLine();
+  updateActiveBanner();
+  updateWeekendCells();
+  drawVolume();
+}
+
+window.addEventListener('resize', tick);
+init();
+</script>
+</body>
+</html>
